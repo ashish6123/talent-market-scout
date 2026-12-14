@@ -25,7 +25,7 @@ log = logging.getLogger("scout")
 
 MAX_CLARIFY_ROUNDS = 2      # pause at most twice; then proceed on stated assumptions
 MAX_RETRIES = 2             # broaden-and-refetch at most twice (spec)
-MAX_TOOL_CALLS = 8          # per fetch attempt
+MAX_TOOL_CALLS = 4          # search_jobs calls per fetch attempt
 BATCH_SIZE = 40             # postings per LLM analysis call
 MAX_ANALYSE = 400           # cost cap; extra postings are counted but not analysed
 SENIORITY_WORDS = r"\b(senior|sr\.?|junior|jr\.?|lead|principal|staff|head|intern|trainee|associate|entry[- ]level)\b"
@@ -101,6 +101,13 @@ def intake(state: ScoutState) -> dict:
         parsed.is_clear = False
         if not parsed.questions:
             parsed.questions = ["Which role and which city/region (in a country Adzuna covers) should I search?"]
+    # A state/region could mean the whole region or one city: ask once, unless already answered
+    asked_location = any(re.search(r"city|region|state|whole|where|location", c["question"], re.I)
+                         for c in state.get("clarifications") or [])
+    if (parsed.location_scope == "region" and rounds < MAX_CLARIFY_ROUNDS and not asked_location
+            and not any(re.search(r"city|whole|where|location", q, re.I) for q in parsed.questions)):
+        parsed.is_clear = False
+        parsed.questions.append(f"Should I search all of {parsed.location}, or one city in it (which)?")
     if not parsed.is_clear and not parsed.questions:
         parsed.questions = ["Could you name the exact role and the city or region to search?"]
     parsed.questions = parsed.questions[:3]

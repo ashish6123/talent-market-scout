@@ -113,7 +113,7 @@ def salary_stats(postings: list[dict], currency: str) -> dict:
         values.sort()
         out["median"] = round(statistics.median(values))
         if len(values) >= 4:
-            q = statistics.quantiles(values, n=4)
+            q = statistics.quantiles(values, n=4, method="inclusive")
             out["p25"], out["p75"] = round(q[0]), round(q[2])
         else:
             out["p25"], out["p75"] = round(values[0]), round(values[-1])

@@ -28,7 +28,7 @@ def test_salary_stats_excludes_predicted_and_missing():
     ]
     s = S.salary_stats(ps, "USD")
     assert s["n_disclosed"] == 2 and s["n_predicted_excluded"] == 1
-    assert s["median"] == 97_000
+    assert s["median"] == 97_000 and s["p25"] <= s["p75"]
     assert s["disclosure_share"] == 0.5
 
 

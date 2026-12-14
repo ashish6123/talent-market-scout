@@ -1,10 +1,14 @@
 """Adzuna jobs API client and the LangChain tool the model calls."""
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import os
 import time
+from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
 from langchain_core.tools import tool
@@ -15,7 +19,7 @@ log = logging.getLogger("scout")
 
 BASE_URL = "https://api.adzuna.com/v1/api/jobs/{country}/search/{page}"
 PAGE_SIZE = 50
-MAX_PAGES = 4  # 200 postings per query keeps one call bounded
+MAX_PAGES = int(os.getenv("ADZUNA_MAX_PAGES", "4"))  # pages per query; lower it on a small quota
 
 
 class AdzunaError(RuntimeError):
@@ -50,6 +54,33 @@ def _get(url: str, params: dict[str, Any], tries: int = 4) -> dict:
     raise AdzunaError(f"gave up after {tries} tries: {err}")
 
 
+CACHE_DIR = Path(os.getenv("ADZUNA_CACHE_DIR", ".cache/adzuna"))
+CACHE_HOURS = float(os.getenv("ADZUNA_CACHE_HOURS", "24"))
+
+
+def _cached_get(url: str, params: dict[str, Any]) -> dict:
+    """Disk cache per (url, query) so re-runs and debugging don't spend API quota.
+    Credentials are left out of the cache key; set ADZUNA_CACHE_HOURS=0 to disable."""
+    if CACHE_HOURS <= 0:
+        return _get(url, params)
+    public = {k: v for k, v in params.items() if k not in ("app_id", "app_key")}
+    key = hashlib.sha256(json.dumps([url, public], sort_keys=True).encode()).hexdigest()[:24]
+    path = CACHE_DIR / f"{key}.json"
+    if path.exists() and time.time() - path.stat().st_mtime < CACHE_HOURS * 3600:
+        return json.loads(path.read_text(encoding="utf-8"))
+    data = _get(url, params)
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return data
+
+
+def _strip_tracking(url: str) -> str:
+    """Drop utm_* params (Adzuna puts the caller's app id in utm_source)."""
+    parts = urlsplit(url)
+    query = urlencode([(k, v) for k, v in parse_qsl(parts.query) if not k.startswith("utm_")])
+    return urlunsplit(parts._replace(query=query))
+
+
 def normalise(raw: dict) -> dict:
     """Keep only the fields we use; Adzuna data is messy, so default everything."""
     return {
@@ -65,7 +96,7 @@ def normalise(raw: dict) -> dict:
         "contract_type": raw.get("contract_type") or "",
         "category": ((raw.get("category") or {}).get("label") or ""),
         "description": (raw.get("description") or "").strip(),
-        "url": raw.get("redirect_url") or "",
+        "url": _strip_tracking(raw.get("redirect_url") or ""),
     }
 
 
@@ -85,7 +116,7 @@ def fetch_adzuna(what: str, where: str, country: str, max_days_old: int, pages: 
         }
         if where:
             params["where"] = where
-        data = _get(BASE_URL.format(country=country, page=page), params)
+        data = _cached_get(BASE_URL.format(country=country, page=page), params)
         total = int(data.get("count") or 0)
         results = data.get("results") or []
         postings += [normalise(r) for r in results]
@@ -103,8 +134,10 @@ def search_jobs(what: str, where: str = "", country: str = "in", max_days_old: i
         where: city or region, e.g. "Bangalore" or "Texas". Empty string searches the whole country.
         country: two-letter Adzuna country code, e.g. "in", "us", "gb".
         max_days_old: only postings newer than this many days.
-        pages: pages of 50 results to fetch (1-4). Use more pages for broad, high-volume roles.
+        pages: pages of 50 results to fetch (1-4). Each page is one API call against a daily quota,
+            so use 1 unless the role is high-volume and more postings are needed.
     """
+    pages = max(1, min(int(pages), MAX_PAGES))
     query = f"{what} | {where or '(whole country)'} | {country} | {max_days_old}d | {pages}p"
     try:
         res = fetch_adzuna(what, where, country, max_days_old, pages)

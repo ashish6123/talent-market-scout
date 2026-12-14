@@ -45,6 +45,6 @@ def default_store(path: str = ".store/prefs.db"):
     import sqlite3
 
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    store = SqliteStore(sqlite3.connect(path, check_same_thread=False))
+    store = SqliteStore(sqlite3.connect(path, check_same_thread=False, isolation_level=None))
     store.setup()
     return store

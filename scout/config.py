@@ -13,7 +13,7 @@ load_dotenv()
 log = logging.getLogger("scout")
 
 PRIMARY_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
-FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "")
+FALLBACK_MODELS = [m.strip() for m in os.getenv("GEMINI_FALLBACK_MODEL", "").split(",") if m.strip()]
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -37,7 +37,7 @@ def call_structured(schema: type[T], messages: list, attempts: int = 2) -> T:
     Tries the primary model `attempts` times, then the fallback model once (if set).
     A response that does not validate against the schema counts as a failure.
     """
-    models = [PRIMARY_MODEL] * attempts + ([FALLBACK_MODEL] if FALLBACK_MODEL else [])
+    models = [PRIMARY_MODEL] * attempts + FALLBACK_MODELS
     last_err: Exception | None = None
     for i, model in enumerate(models):
         try:

@@ -1,0 +1,16 @@
+[
+  {
+    "request": "Engineer, Texas"
+  },
+  {
+    "pause": "clarify",
+    "questions": [
+      "Are you looking for a software, civil, mechanical, or electrical engineer?",
+      "Should I search all of Texas, or one city in it (which)?"
+    ],
+    "answers": [
+      "Software engineer",
+      "All of Texas"
+    ]
+  }
+]
